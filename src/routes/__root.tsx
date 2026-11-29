@@ -76,12 +76,12 @@ export const Route = createRootRoute({
       { title: "Air Around You" },
       {
         name: "description",
-        content: "Explore current modeled air conditions and practical actions around the world.",
+        content: "Explore local air-quality readings and practical actions for your day.",
       },
       { property: "og:title", content: "Air Around You" },
       {
         property: "og:description",
-        content: "Explore current modeled air conditions and practical actions around the world.",
+        content: "Explore local air-quality readings and practical actions for your day.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

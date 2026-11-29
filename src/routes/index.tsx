@@ -5,7 +5,6 @@ import MapControls from "@/components/MapControls";
 import { PinCard, ExploreIntro } from "@/components/ExplorePlace";
 import { useLocationNavigation } from "@/hooks/useLocationNavigation";
 import ConditionsCard from "@/components/ConditionsCard";
-import { currentEnvironment } from "@/data/air-quality";
 import { useEnvironment } from "@/hooks/useEnvironment";
 import { useHome } from "@/hooks/useHome";
 
@@ -17,7 +16,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Explore a real Earth map, compare current air estimates around the world, and find practical next steps.",
+          "Explore the Earth, see local air-quality readings, and find practical actions for your day.",
       },
     ],
   }),
@@ -29,13 +28,10 @@ function AirQualityExperience() {
   const { place, pin, setPin, view, sheet, setSheet, visit, pickPoint } = navigation;
   const { home, chooseHome } = useHome();
   const [mapError, setMapError] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   const { value: conditions, loading } = useEnvironment(place);
 
-  const currentReadings = currentEnvironment(conditions);
-  const readings = { ...conditions, observation: currentReadings.observation };
   const closeSheet = () => setSheet(null);
 
   useEffect(() => {
@@ -54,8 +50,8 @@ function AirQualityExperience() {
               place={place}
               pendingPoint={pin}
               view={view}
-              conditions={currentReadings}
-              paused={paused || reducedMotion}
+              conditions={conditions}
+              paused={reducedMotion}
               onMapPick={pickPoint}
               onMapError={setMapError}
             />
@@ -63,13 +59,7 @@ function AirQualityExperience() {
         </ClientOnly>
       </div>
 
-      <MapControls
-        navigation={navigation}
-        mapError={mapError}
-        reducedMotion={reducedMotion}
-        paused={paused}
-        toggleMotion={() => setPaused((value) => !value)}
-      />
+      <MapControls navigation={navigation} mapError={mapError} />
       <div className="experience-content">
         {pin ? (
           <PinCard pin={pin} visit={visit} cancel={() => setPin(null)} />
@@ -77,7 +67,7 @@ function AirQualityExperience() {
           <ConditionsCard
             place={place}
             home={home}
-            conditions={readings}
+            conditions={conditions}
             loading={loading}
             onOpen={setSheet}
             onVisit={visit}
@@ -93,8 +83,7 @@ function AirQualityExperience() {
         closeSheet={closeSheet}
         place={place}
         home={home}
-        readings={readings}
-        currentAir={currentReadings.air}
+        readings={conditions}
         loading={loading}
         visit={visit}
       />

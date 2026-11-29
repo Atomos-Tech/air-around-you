@@ -43,7 +43,7 @@ export async function generateDailyPlan(
         {
           role: "user",
           content: JSON.stringify({
-            modeledUsAqi: aqi,
+            usAqi: aqi,
             ...profile,
             sections: Object.fromEntries(
               options.map((choices) => [

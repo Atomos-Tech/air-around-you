@@ -53,7 +53,7 @@ vi.mock("./avatar-scene", () => ({
   mountAvatar: () => ({ setPaused: vi.fn(), destroy: vi.fn() }),
 }));
 
-const emptyConditions = { air: null, weather: null };
+const emptyConditions = { air: null, pm25: null, weather: null };
 
 describe("AirGlobe", () => {
   beforeEach(() => vi.clearAllMocks());

@@ -1,223 +1,222 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  airCategory,
+  currentEnvironment,
+  EMPTY_ENVIRONMENT,
+  fetchEnvironment,
+} from "@/data/air-quality";
+import { coarseCoordinate, searchPlaces } from "@/data/places";
 
-import { fetchEnvironment, hasModeledFog, isDelayed } from "@/data/air-quality";
-import { makePlace, modelCoordinate, searchPlaces } from "@/data/places";
+const signal = new AbortController().signal;
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+afterEach(() => vi.unstubAllGlobals());
+
+it("keeps precise device coordinates local and wraps the date line", () => {
+  expect(coarseCoordinate({ latitude: 40.7128, longitude: -74.006 })).toEqual({
+    latitude: 40.7,
+    longitude: -74,
+  });
+  expect(coarseCoordinate({ latitude: 0, longitude: 179.98 }).longitude).toBe(-180);
 });
 
-describe("environment providers", () => {
-  it("keeps precise device coordinates out of data requests and wraps the date line", () => {
-    const place = makePlace({ latitude: 35.686257, longitude: 179.9724 }, 18);
-    expect(place.longitude).toBeCloseTo(179.9724);
-    expect(modelCoordinate(place)).toEqual({ latitude: 35.7, longitude: -180 });
+it("uses clearly sourced model fallbacks where no official provider covers the point", async () => {
+  const timestamp = new Date().toISOString().slice(0, 16);
+  const request = vi.fn(async (input: string | URL) => {
+    const url = new URL(input);
+    expect(url.searchParams.get("latitude")).toBe("28.6");
+    expect(url.searchParams.get("longitude")).toBe("77.2");
+    if (url.hostname === "air-quality-api.open-meteo.com") {
+      return Response.json({ current: { time: timestamp, us_aqi: 85, pm2_5: 23 } });
+    }
+    expect(url.hostname).toBe("api.open-meteo.com");
+    return Response.json({ current: { time: timestamp, wind_speed_10m: 9 } });
   });
+  vi.stubGlobal("fetch", request);
+  const result = await fetchEnvironment({ latitude: 28.6139, longitude: 77.209 }, signal);
+  expect(result.air).toMatchObject({ source: "cams_global", value: 85 });
+  expect(result.pm25).toMatchObject({ source: "cams_global", value: 23 });
+  expect(result.weather).toMatchObject({ source: "open-meteo", windSpeed: 9 });
+  expect(request).toHaveBeenCalledTimes(2);
+});
 
-  it("uses model timestamps and preserves valid zeros without inventing missing fields", async () => {
-    const fetchData = vi.fn(async (url: URL) => {
-      const current = url.hostname.startsWith("air-quality")
-        ? { time: "2026-11-27T10:00", pm2_5: 18.4, pm10: 25.8, ozone: 0, dust: 0 }
-        : {
-            time: "2026-11-27T10:15",
-            wind_speed_10m: 0,
-            wind_direction_10m: 90,
-            cloud_cover: 0,
-            weather_code: 48,
-          };
-      return Response.json({ current });
-    });
-    vi.stubGlobal("fetch", fetchData);
-    const readings = await fetchEnvironment(
-      { latitude: 35.7, longitude: 139.8 },
-      new AbortController().signal,
-    );
-
-    expect(readings.air).toMatchObject({
-      timestamp: Date.parse("2026-11-27T10:00Z"),
-      pm25: 18.4,
-      pm10: 25.8,
-      ozone: 0,
-      nitrogenDioxide: null,
-      dust: 0,
-      usAqi: null,
-    });
-    expect(readings.weather).toMatchObject({
-      timestamp: Date.parse("2026-11-27T10:15Z"),
-      windSpeed: 0,
-      windFrom: 90,
-      cloudCover: 0,
-      code: 48,
-    });
-    expect(fetchData.mock.calls[0]?.[0].searchParams.get("domains")).toBe("cams_global");
-    expect(hasModeledFog(readings.weather?.code)).toBe(true);
-    expect(hasModeledFog(51)).toBe(false);
-    expect(hasModeledFog(null)).toBe(false);
-  });
-
-  it("keeps weather available when the air feed fails", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: URL) =>
-        url.hostname.startsWith("air-quality")
-          ? new Response(null, { status: 503 })
-          : Response.json({ current: { time: "2026-11-27T10:15", cloud_cover: 43 } }),
-      ),
-    );
-    const readings = await fetchEnvironment(
-      { latitude: 28.6, longitude: 77.2 },
-      new AbortController().signal,
-    );
-    expect(readings.air).toBeNull();
-    expect(readings.weather?.cloudCover).toBe(43);
-  });
-
-  it("prefers the finer CAMS region and falls back when its PM₂.₅ field is absent", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-27T11:00Z"));
-    let regionalPm25: number | null = 6;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: URL) =>
-        Response.json({
-          current: {
-            time: "2026-11-27T11:00",
-            pm2_5: url.searchParams.get("domains") === "cams_europe" ? regionalPm25 : 17,
-          },
-        }),
-      ),
-    );
-    const point = { latitude: 52.4, longitude: 4.9 };
-    const signal = new AbortController().signal;
-    expect((await fetchEnvironment(point, signal)).air).toMatchObject({
-      model: "cams_europe",
-      pm25: 6,
-    });
-    regionalPm25 = null;
-    expect((await fetchEnvironment(point, signal)).air).toMatchObject({
-      model: "cams_global",
-      pm25: 17,
+it("uses AirNow's published station AQI and separately validates measured PM₂.₅", async () => {
+  const now = Date.now();
+  const base = {
+    SiteName: "New York monitor",
+    Latitude: 40.713,
+    Longitude: -74.006,
+    ValidTime: now,
+  };
+  const request = vi.fn(async (input: string | URL) => {
+    const url = new URL(input);
+    if (url.hostname === "api.weather.gov") throw new Error("Weather unavailable");
+    if (url.hostname !== "services.arcgis.com") throw new Error("Fallback unavailable");
+    expect(url.hostname).toBe("services.arcgis.com");
+    expect(url.searchParams.get("outFields")).toContain("OZONEPM_AQI");
+    const box = url.searchParams.get("geometry")?.split(",").map(Number);
+    expect(box).toHaveLength(4);
+    if (!box) throw new Error("Bounding box missing");
+    expect((box[0]! + box[2]!) / 2).toBeCloseTo(-74);
+    expect((box[1]! + box[3]!) / 2).toBeCloseTo(40.7);
+    return Response.json({
+      features: [
+        { attributes: { ...base, OZONEPM_AQI: 499, ValidTime: now - 3 * 3_600_000 } },
+        { attributes: { ...base, OZONEPM_AQI: 0, PM25: 0, PM25_Measured: 1, PM25_Unit: "UG/M3" } },
+        { attributes: { ...base, Latitude: 41.5, OZONEPM_AQI: 490 } },
+      ],
     });
   });
-
-  it("uses a recent nearby CPCB station while keeping its measurement apart from model AQI", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-27T12:00Z"));
-    const station = { latitude: 28.6, longitude: 77.2, pollutant: "PM2.5", avg: 164 };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string | URL) => {
-        if (String(url).includes("snapdata.dev"))
-          return Response.json({
-            records: [
-              null,
-              { ...station, station: "Stale", updated_at: "2026-11-27T03:00Z" },
-              { ...station, station: "Future", updated_at: "2026-11-27T13:00Z" },
-              { ...station, station: "Non-reporting", avg: null, updated_at: "2026-11-27T11:00Z" },
-              {
-                ...station,
-                station: "Outside area",
-                latitude: 29,
-                updated_at: "2026-11-27T11:00Z",
-              },
-              {
-                ...station,
-                station: "Qualifying station",
-                latitude: 28.61,
-                updated_at: "2026-11-27T11:00Z",
-              },
-            ],
-          });
-        return Response.json({ current: { time: "2026-11-27T12:00", pm2_5: 139, us_aqi: 198 } });
-      }),
-    );
-    const result = await fetchEnvironment(
-      { latitude: 28.6, longitude: 77.2 },
-      new AbortController().signal,
-    );
-    expect(result.observation).toMatchObject({
-      source: "cpcb",
-      area: "Qualifying station",
-      pm25: 164,
-    });
-    expect(result.air).toMatchObject({ model: "cams_global", pm25: 139, usAqi: 198 });
+  vi.stubGlobal("fetch", request);
+  const result = await fetchEnvironment({ latitude: 40.7128, longitude: -74.006 }, signal);
+  expect(result.air).toEqual({
+    source: "airnow",
+    area: "New York monitor",
+    value: 0,
+    timestamp: now,
   });
+  expect(result.pm25?.value).toBe(0);
+  expect(result.weather).toBeNull();
+});
 
-  it("selects Singapore’s reporting region locally, without sending precise coordinates", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-27T12:00Z"));
-    const request = vi.fn(async (url: string | URL) => {
-      if (String(url).includes("api-open.data.gov.sg"))
+it("preserves an official index while filling only a missing measured concentration", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL) => {
+      const host = new URL(input).hostname;
+      if (host === "air-quality-api.open-meteo.com") {
         return Response.json({
-          data: {
-            regionMetadata: [
-              { name: "unmapped", labelLocation: null },
-              { name: "north", labelLocation: { latitude: 1.41803, longitude: 103.82 } },
-              { name: "central", labelLocation: { latitude: 1.35735, longitude: 103.82 } },
-            ],
-            items: [
-              {
-                timestamp: "2026-11-27T19:00:00+08:00",
-                readings: { pm25_one_hourly: { north: 18, central: 0 } },
-              },
-            ],
+          current: { time: new Date().toISOString().slice(0, 16), us_aqi: 75, pm2_5: 12 },
+        });
+      }
+      if (host !== "services.arcgis.com") throw new Error("Weather unavailable");
+      return Response.json({
+        features: [
+          {
+            attributes: {
+              SiteName: "New York monitor",
+              Latitude: 40.71,
+              Longitude: -74.01,
+              ValidTime: Date.now(),
+              OZONEPM_AQI: 39,
+              PM25: 7,
+              PM25_Measured: 0,
+              PM25_Unit: "UG/M3",
+            },
+          },
+        ],
+      });
+    }),
+  );
+  const value = await fetchEnvironment({ latitude: 40.713, longitude: -74.006 }, signal);
+  expect(value.air).toMatchObject({ source: "airnow", value: 39 });
+  expect(value.pm25).toMatchObject({ source: "cams_global", value: 12 });
+});
+
+it("keeps the NEA regional PSI and PM₂.₅ timestamps separate and converts official wind units", async () => {
+  const now = Date.now();
+  const near = { latitude: 1.34, longitude: 103.84 };
+  const regions = [{ name: "central", labelLocation: near }];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL) => {
+      const url = new URL(input);
+      expect(url.hostname).toBe("api-open.data.gov.sg");
+      expect(url.search).toBe("");
+      const metric = url.pathname.split("/").at(-1);
+      if (metric === "psi" || metric === "pm25") {
+        const timestamp = new Date(metric === "psi" ? now - 3_600_000 : now).toISOString();
+        const readings =
+          metric === "psi"
+            ? { psi_twenty_four_hourly: { central: 120 } }
+            : { pm25_one_hourly: { central: 16 } };
+        return Response.json({
+          data: { items: [{ timestamp, readings }], regionMetadata: regions },
+        });
+      }
+      const direction = metric === "wind-direction";
+      return Response.json({
+        data: {
+          stations: [{ id: "S1", name: "Central station", location: near }],
+          readings: [
+            {
+              timestamp: new Date(now).toISOString(),
+              data: [{ stationId: "S1", value: direction ? 180 : 10 }],
+            },
+          ],
+          readingUnit: direction ? "degrees" : "knots",
+        },
+      });
+    }),
+  );
+  const readings = await fetchEnvironment({ latitude: 1.343, longitude: 103.842 }, signal);
+  expect(readings.air).toMatchObject({ value: 120, timestamp: now - 3_600_000, source: "nea" });
+  expect(readings.pm25).toMatchObject({ value: 16, timestamp: now, source: "nea" });
+  if (!readings.air) throw new Error("Missing regional PSI");
+  expect(airCategory(readings.air).label).toBe("Unhealthy");
+  expect(airCategory({ ...readings.air, source: "airnow" }).label).toBe(
+    "Unhealthy for sensitive groups",
+  );
+  expect(readings.weather).toMatchObject({
+    area: "Central station",
+    windSpeed: 18.52,
+    windFrom: 180,
+    source: "nea",
+  });
+});
+
+it("keeps nearby NWS weather available when the station air feed fails", async () => {
+  const now = Date.now();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL) => {
+      const url = new URL(input);
+      if (url.hostname !== "api.weather.gov") throw new Error("Air unavailable");
+      if (url.pathname.startsWith("/points/")) {
+        expect(url.pathname).toBe("/points/40.7,-74.0");
+        return Response.json({
+          properties: {
+            observationStations: "https://api.weather.gov/gridpoints/OKX/34,38/stations",
           },
         });
-      return Response.json({ current: { time: "2026-11-27T12:00", pm2_5: 9 } });
-    });
-    vi.stubGlobal("fetch", request);
-    const result = await fetchEnvironment(
-      { latitude: 1.4, longitude: 103.8 },
-      new AbortController().signal,
-      { latitude: 1.3521, longitude: 103.8198 },
-    );
-    expect(result.observation).toMatchObject({
-      source: "nea",
-      area: "Singapore · central region",
-      pm25: 0,
-    });
-    expect(request.mock.calls.map(([url]) => String(url)).join(" ")).not.toMatch(
-      /1\.3521|103\.8198/,
-    );
-  });
-
-  it("keeps valid AirNow readings when other rows have invalid units or missing station data", async () => {
-    const station = {
-      SiteName: "Downtown",
-      PM25_Unit: "UG/M3",
-      PM25: 0,
-      Latitude: 40.7128,
-      Longitude: -74.006,
-      ValidTime: Date.now(),
-    };
-    const request = vi.fn(async (url: URL) => {
-      if (url.hostname === "services.arcgis.com")
+      }
+      if (url.pathname.startsWith("/gridpoints/")) {
         return Response.json({
           features: [
-            { attributes: null },
-            { attributes: { ...station, PM25_Unit: "PPM" } },
-            { attributes: station },
+            {
+              geometry: { coordinates: [-74, 40.7] },
+              properties: { stationIdentifier: "KNYC", name: "Central Park" },
+            },
           ],
         });
-      return Response.json({ current: { time: "2026-11-27T12:00", pm2_5: 9 } });
-    });
-    vi.stubGlobal("fetch", request);
-    const result = await fetchEnvironment(
-      { latitude: 40.712851, longitude: -74.006128 },
-      new AbortController().signal,
-    );
-    expect(result.observation).toMatchObject({ source: "airnow", area: "Downtown", pm25: 0 });
-    const urls = request.mock.calls.map(([url]) => url);
-    expect(urls.map(String).join(" ")).not.toMatch(/40\.712851|-74\.006128/);
-    const geometry = urls
-      .find((url) => url.hostname === "services.arcgis.com")
-      ?.searchParams.get("geometry");
-    if (!geometry) throw new Error("AirNow request is missing its search area");
-    const [west, south, east, north] = geometry.split(",").map(Number);
-    if (west === undefined || south === undefined || east === undefined || north === undefined) {
-      throw new Error("AirNow requires four bounding coordinates");
-    }
-    expect((west + east) / 2).toBeCloseTo(-74.0, 3);
-    expect((south + north) / 2).toBeCloseTo(40.7, 3);
+      }
+      expect(url.pathname).toBe("/stations/KNYC/observations/latest");
+      return Response.json({
+        properties: {
+          timestamp: new Date(now).toISOString(),
+          windSpeed: { value: 0, unitCode: "wmoUnit:km_h-1" },
+          windDirection: { value: 0, unitCode: "wmoUnit:degree_(angle)" },
+        },
+      });
+    }),
+  );
+  expect(await fetchEnvironment({ latitude: 40.7128, longitude: -74.006 }, signal)).toEqual({
+    air: null,
+    pm25: null,
+    weather: { source: "nws", area: "Central Park", timestamp: now, windSpeed: 0, windFrom: 0 },
   });
+});
+
+it("drops expired readings rather than treating them as current", () => {
+  const now = Date.now();
+  const stale = {
+    source: "airnow",
+    area: "New York monitor",
+    value: 55,
+    timestamp: now - 3 * 3_600_000,
+  } as const;
+  expect(currentEnvironment({ ...EMPTY_ENVIRONMENT, air: stale, pm25: stale }, now)).toEqual(
+    EMPTY_ENVIRONMENT,
+  );
 });
 
 it("retains usable worldwide search results when the geocoder returns malformed rows", async () => {
@@ -253,10 +252,4 @@ it("retains usable worldwide search results when the geocoder returns malformed 
       region: "United Kingdom",
     },
   ]);
-});
-
-describe("model freshness", () => {
-  it("flags estimates older than two hours", () => {
-    expect(isDelayed(Date.parse("2026-11-27T10:00Z"), Date.parse("2026-11-27T12:01Z"))).toBe(true);
-  });
 });

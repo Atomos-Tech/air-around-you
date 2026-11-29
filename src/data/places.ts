@@ -27,8 +27,8 @@ function wrapLongitude(longitude: number) {
   return ((((longitude + 180) % 360) + 360) % 360) - 180;
 }
 
-export function modelCoordinate(point: MapPoint): MapPoint {
-  // The precise geolocation stays on the device. Use a coarse request point for both feeds.
+export function coarseCoordinate(point: MapPoint): MapPoint {
+  // The precise geolocation stays on the device. Use a coarse point for provider requests.
   return {
     latitude: Math.round(point.latitude * 10) / 10,
     longitude: wrapLongitude(Math.round(point.longitude * 10) / 10),

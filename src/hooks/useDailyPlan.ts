@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { airCategory, formatTime, type AirReading } from "@/data/air-quality";
+import { airCategory, formatTime, indexLabel, type AirReading } from "@/data/air-quality";
 import { PLAN_SOURCES, planOptions, type PlanAction, type PlanProfile } from "@/data/daily-plan";
 
 const DEFAULT_PROFILE: PlanProfile = {
@@ -23,14 +23,14 @@ export function useDailyPlan({ location, air, advisory }: DailyPlanProps) {
   const [progress, setProgress] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const running = useRef<AbortController | null>(null);
-  const aqi = air?.usAqi ?? null;
-  const key = JSON.stringify([aqi, profile]);
+  const aqi = air && air.source !== "nea" ? air.value : null;
+  const key = JSON.stringify([aqi, air?.source, profile]);
   const aiActions = generated?.key === key ? generated.actions : null;
   const actions = aiActions ?? planOptions(aqi, profile).map(([first]) => first);
   const basis =
-    aqi === null
-      ? "Current modeled AQI unavailable"
-      : `${Math.round(aqi)} modeled US AQI · ${airCategory(aqi).label}`;
+    air === null
+      ? "Current air-quality index unavailable"
+      : `${indexLabel(air)} · ${airCategory(air).label}`;
 
   useEffect(() => () => running.current?.abort(), []);
 

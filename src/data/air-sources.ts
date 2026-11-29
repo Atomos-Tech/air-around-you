@@ -1,6 +1,3 @@
-export const AIR_SOURCE = "https://open-meteo.com/en/docs/air-quality-api";
-export const WEATHER_SOURCE = "https://open-meteo.com/en/docs";
-
 export const WHO_ADVISORY = {
   name: "WHO air pollution guidance",
   url: "https://www.who.int/publications/i/item/WHO-EURO-2024-9115-48887-72806",

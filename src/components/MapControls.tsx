@@ -1,26 +1,16 @@
-import { Globe2, LocateFixed, Mountain, Pause, Play, Search } from "lucide-react";
+import { Globe2, LocateFixed, Mountain, Search } from "lucide-react";
 import type { useLocationNavigation } from "@/hooks/useLocationNavigation";
 
 type Props = {
   navigation: ReturnType<typeof useLocationNavigation>;
   mapError: boolean;
-  paused: boolean;
-  reducedMotion: boolean;
-  toggleMotion: () => void;
 };
 
-export default function MapControls({
-  navigation,
-  mapError,
-  paused,
-  reducedMotion,
-  toggleMotion,
-}: Props) {
+export default function MapControls({ navigation, mapError }: Props) {
   const { place, view, setView, setSheet, findMe, geoMessage, locating } = navigation;
   const showGlobe = () => setView("globe");
   const openSearch = () => setSheet("search");
   const showStreet = () => (place ? setView("street") : openSearch());
-  const showPause = place && view === "street" && !reducedMotion;
   return (
     <>
       <header className="experience-header">
@@ -66,18 +56,6 @@ export default function MapControls({
         <button type="button" aria-pressed={view === "street"} onClick={showStreet}>
           <Mountain aria-hidden="true" /> 3D view
         </button>
-        {showPause && (
-          <button
-            type="button"
-            className="motion-control"
-            aria-label={paused ? "Resume 3D animations" : "Pause 3D animations"}
-            title={paused ? "Resume 3D animations" : "Pause 3D animations"}
-            onClick={toggleMotion}
-          >
-            {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-            {paused ? "Resume" : "Pause"}
-          </button>
-        )}
       </div>
     </>
   );

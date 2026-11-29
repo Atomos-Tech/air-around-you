@@ -6,17 +6,12 @@ import { useDailyPlan, type DailyPlanProps } from "@/hooks/useDailyPlan";
 import { AUDIENCES, PLAN_SOURCES, TRAVEL_MODES } from "@/data/daily-plan";
 
 export default function DailyPlan(props: DailyPlanProps) {
-  const { air, loading, advisory } = props;
+  const { advisory } = props;
   const { profile, updateProfile, busy, aiActions, actions, basis, generate, copyPlan, status } =
     useDailyPlan(props);
   return (
     <>
-      <p className="plan-context" aria-live="polite">
-        <strong>{loading ? "Getting local air conditions…" : basis}</strong>
-        {air && (
-          <time dateTime={new Date(air.timestamp).toISOString()}>{formatTime(air.timestamp)}</time>
-        )}
-      </p>
+      <PlanContext air={props.air} loading={props.loading} basis={basis} />
       <fieldset disabled={busy} className="plan-preferences">
         <legend>Make the plan fit your day</legend>
         <div className="plan-selects">
@@ -61,7 +56,7 @@ export default function DailyPlan(props: DailyPlanProps) {
         <button
           type="button"
           className="map-button map-button-primary"
-          disabled={loading || busy || Boolean(aiActions)}
+          disabled={props.loading || busy || Boolean(aiActions)}
           onClick={() => void generate()}
         >
           {aiActions ? <Check aria-hidden="true" /> : <Sparkles aria-hidden="true" />}{" "}
@@ -101,6 +96,29 @@ export default function DailyPlan(props: DailyPlanProps) {
         <a className="guidance-link" href={advisory.url} target="_blank" rel="noreferrer">
           {advisory.name}
         </a>
+      )}
+    </>
+  );
+}
+
+function PlanContext({
+  air,
+  loading,
+  basis,
+}: Pick<DailyPlanProps, "air" | "loading"> & { basis: string }) {
+  return (
+    <>
+      <p className="plan-context" aria-live="polite">
+        <strong>{loading ? "Getting local air conditions…" : basis}</strong>
+        {air && (
+          <time dateTime={new Date(air.timestamp).toISOString()}>{formatTime(air.timestamp)}</time>
+        )}
+      </p>
+      {air?.source === "nea" && (
+        <p className="reading-meta">
+          This plan gives general guidance. Check Singapore NEA’s advisory for activity decisions
+          based on PSI.
+        </p>
       )}
     </>
   );

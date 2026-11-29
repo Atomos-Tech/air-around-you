@@ -160,11 +160,9 @@ export default function AirGlobe({
     element.className = "person-marker";
     element.setAttribute("role", "img");
     element.setAttribute("aria-label", `3D avatar at ${place.name}`);
-    const pin = document.createElement("span");
-    pin.className = "person-ground";
     const model = document.createElement("span");
     model.className = "person-mesh";
-    element.append(pin, model);
+    element.append(model);
     const marker = new maplibregl.Marker({ element, anchor: "bottom" })
       .setLngLat([place.longitude, place.latitude])
       .addTo(map);

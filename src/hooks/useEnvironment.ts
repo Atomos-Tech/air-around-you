@@ -1,22 +1,40 @@
 import { useEffect, useState } from "react";
 
-import { isCurrentObservation, observationSourceFor } from "@/data/air-observations";
-import { fetchEnvironment, type Environment } from "@/data/air-quality";
-import { modelCoordinate, type MapPoint } from "@/data/places";
+import { observationSourceFor } from "@/data/air-observations";
+import {
+  currentEnvironment,
+  EMPTY_ENVIRONMENT,
+  fetchEnvironment,
+  isModeled,
+  type Environment,
+} from "@/data/air-quality";
+import { coarseCoordinate, type MapPoint } from "@/data/places";
 
 const REFRESH_MS = 5 * 60_000;
 const RETRY_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 12_000;
 const MAX_CACHED_LOCATIONS = 30;
-const EMPTY: Environment = { air: null, weather: null };
+const EMPTY = EMPTY_ENVIRONMENT;
 const cache = new Map<string, { value: Environment; expires: number }>();
 
+function preferRecent<T extends { timestamp: number; source: Parameters<typeof isModeled>[0] }>(
+  incoming: T | null,
+  previous: T | null,
+) {
+  if (!incoming || !previous) return incoming ?? previous;
+  const sameKind = isModeled(incoming.source) === isModeled(previous.source);
+  if (sameKind) return incoming.timestamp >= previous.timestamp ? incoming : previous;
+  return isModeled(incoming.source) ? previous : incoming;
+}
+
 function mergeReadings(incoming: Environment, previous: Environment): Environment {
-  const station = incoming.observation ?? previous.observation;
+  const next = currentEnvironment(incoming);
+  const cached = currentEnvironment(previous);
   return {
-    air: incoming.air ?? previous.air,
-    weather: incoming.weather ?? previous.weather,
-    observation: station && isCurrentObservation(station) ? station : null,
+    air: preferRecent(next.air, cached.air),
+    weather: preferRecent(next.weather, cached.weather),
+    pm25: preferRecent(next.pm25, cached.pm25),
+    ...(next.modelDetails && { modelDetails: next.modelDetails }),
   };
 }
 
@@ -26,16 +44,15 @@ function cacheReadings(key: string, incoming: Environment) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
-  const delay = incoming.air && incoming.weather ? REFRESH_MS : RETRY_MS;
+  const delay = incoming.air && incoming.pm25 && incoming.weather ? REFRESH_MS : RETRY_MS;
   const entry = { value, expires: Date.now() + delay };
   cache.set(key, entry);
   return entry;
 }
 
 export function useEnvironment(point: MapPoint | null) {
-  // Points on the same model grid share a cache entry. Where monitors exist,
-  // keep the precise point locally for choosing the nearest station.
-  const location = point && !observationSourceFor(point) ? modelCoordinate(point) : point;
+  // The precise point stays local for choosing the nearest reporting station.
+  const location = point && !observationSourceFor(point) ? coarseCoordinate(point) : point;
   const latitude = location?.latitude;
   const longitude = location?.longitude;
   const key = location ? `${location.latitude}:${location.longitude}` : null;
@@ -71,7 +88,7 @@ export function useEnvironment(point: MapPoint | null) {
   }, [key, latitude, longitude]);
 
   return {
-    value: result?.key === key ? result.value : EMPTY,
+    value: result?.key === key ? currentEnvironment(result.value) : EMPTY,
     loading: key !== null && result?.key !== key,
   };
 }

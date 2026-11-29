@@ -1,60 +1,53 @@
 import { CircleHelp } from "lucide-react";
 
-import { formatTime, type AirReading } from "@/data/air-quality";
+import { isModeled, type AirReading } from "@/data/air-quality";
 import type { PlaceSelection } from "@/data/places";
 import { useEnvironment } from "@/hooks/useEnvironment";
-import AirModelCredit from "./AirModelCredit";
+import ObservationCredit from "./ObservationCredit";
 
 type Props = {
   home: PlaceSelection;
   place: PlaceSelection;
-  air: AirReading | null;
+  pm25: AirReading | null;
   loading: boolean;
 };
 
-export default function AirComparison({ home, place, air, loading }: Props) {
+export default function AirComparison({ home, place, pm25, loading }: Props) {
   const { value: homeConditions, loading: homeLoading } = useEnvironment(home);
   return (
-    <>
-      <div className="comparison">
-        <CompareReading label="Home" place={home} air={homeConditions.air} loading={homeLoading} />
-        <CompareReading label="Visiting" place={place} air={air} loading={loading} />
-      </div>
-
-      <p className="reading-meta">
-        {homeConditions.air && air && homeConditions.air.timestamp === air.timestamp
-          ? `Same estimate time · ${formatTime(air.timestamp)}`
-          : "Each estimate shows its own model time."}
-      </p>
-    </>
+    <div className="comparison">
+      <CompareReading label="Home" place={home} pm25={homeConditions.pm25} loading={homeLoading} />
+      <CompareReading label="Visiting" place={place} pm25={pm25} loading={loading} />
+    </div>
   );
 }
 
 function CompareReading({
   place,
   label,
-  air,
+  pm25,
   loading,
 }: {
   place: PlaceSelection;
   label: string;
-  air: AirReading | null;
+  pm25: AirReading | null;
   loading: boolean;
 }) {
   return (
     <section className="comparison-place">
       <span className="place-role">{label}</span>
       <h3>{place.name}</h3>
-      {air?.pm25 != null ? (
+      {pm25 ? (
         <>
           <p className="comparison-value">
-            {Math.round(air.pm25 * 10) / 10} <small>µg/m³</small>
+            {pm25.value} <small>µg/m³</small>
           </p>
-          <AirModelCredit air={air} />
+          <small>{isModeled(pm25.source) ? "Modeled PM₂.₅" : "Measured PM₂.₅"}</small>
+          <ObservationCredit reading={pm25} />
         </>
       ) : (
         <small>
-          <CircleHelp aria-hidden="true" /> {loading ? "Getting conditions…" : "PM₂.₅ unavailable"}
+          <CircleHelp aria-hidden="true" /> {loading ? "Getting readings…" : "PM₂.₅ unavailable"}
         </small>
       )}
     </section>

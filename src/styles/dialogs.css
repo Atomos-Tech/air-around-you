@@ -65,6 +65,31 @@
   color: #bdcbd1;
   font-size: 0.66rem;
 }
+.modeled-pollutants,
+.modeled-pollutants-header,
+.modeled-pollutants-source {
+  display: grid;
+  min-width: 0;
+}
+.modeled-pollutants {
+  gap: 0.65rem;
+}
+.modeled-pollutants-header {
+  gap: 0.32rem;
+}
+.modeled-pollutants-source {
+  justify-items: start;
+  gap: 0.16rem;
+  margin: 0;
+}
+.modeled-pollutants-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.7rem;
+}
+.modeled-pollutants-meta time {
+  white-space: nowrap;
+}
 .pollutant-list {
   margin: 0;
   overflow: hidden;
@@ -98,13 +123,10 @@
   font-size: 0.78rem;
 }
 .observed-air h3,
-.data-section-title {
+.modeled-pollutants-header h3 {
   color: #d4f3e6;
   font-size: 0.84rem;
   font-weight: 700;
-}
-.data-section-title + .reading-meta {
-  margin-top: -0.55rem;
 }
 .comparison {
   display: grid;

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import type { Environment, AirReading } from "@/data/air-quality";
+import type { Environment } from "@/data/air-quality";
 import type { PlaceSelection } from "@/data/places";
 import AirComparison from "@/components/AirComparison";
 import AirDetails from "@/components/AirDetails";
@@ -17,7 +17,6 @@ type Props = {
   place: PlaceSelection | null;
   home: PlaceSelection | null;
   readings: Environment;
-  currentAir: AirReading | null;
   loading: boolean;
   visit: (place: PlaceSelection) => void;
 };
@@ -28,7 +27,6 @@ export default function LocationDialogs({
   place,
   home,
   readings,
-  currentAir,
   loading,
   visit,
 }: Props) {
@@ -54,10 +52,10 @@ export default function LocationDialogs({
         open={sheet === "compare"}
         onClose={closeSheet}
         title="Compare with home"
-        description="Compare modeled PM₂.₅ across both locations."
+        description="Compare PM₂.₅ for both places, with a source and time for each value."
       >
         {sheet === "compare" && home && place && (
-          <AirComparison home={home} place={place} air={readings.air} loading={loading} />
+          <AirComparison home={home} place={place} pm25={readings.pm25} loading={loading} />
         )}
       </ExperienceDialog>
       <ExperienceDialog
@@ -78,7 +76,7 @@ export default function LocationDialogs({
             <DailyPlan
               key={place.id}
               location={place.name}
-              air={currentAir}
+              air={readings.air}
               loading={loading}
               advisory={localAdvisory(place.countryCode) ?? WHO_ADVISORY}
             />

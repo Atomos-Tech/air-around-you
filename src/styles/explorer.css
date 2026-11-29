@@ -153,14 +153,6 @@
 .view-controls button:hover:not([aria-pressed="true"]) {
   background: #294550;
 }
-.view-controls .motion-control {
-  justify-content: center;
-  min-width: 40px;
-  margin-left: 0.15rem;
-  border-left: 1px solid var(--line);
-  border-radius: 0 0.38rem 0.38rem 0;
-}
-
 .experience-content {
   position: absolute;
   z-index: 4;
